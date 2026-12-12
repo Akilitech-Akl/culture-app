@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Culture</title>
+  <meta name="description" content="Plateforme d'équipe privée de Culture — messages, tâches, agenda et suivi.">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#1f4d36" id="theme-color">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Culture">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="stylesheet" href="css/app.css">
+  <link rel="stylesheet" href="css/modules.css">
+  <script src="js/theme-boot.js"></script>
+</head>
+<body>
+  <div id="app">
+    <div class="splash">
+      <img src="assets/emblem.jpg" alt="Culture" width="120" height="120">
+      <div class="spinner" role="status" aria-label="Chargement"></div>
+    </div>
+  </div>
+  <div id="toasts" aria-live="polite"></div>
+  <noscript><p style="padding:2rem;font-family:sans-serif">Cette application nécessite JavaScript. / This app requires JavaScript.</p></noscript>
+  <script src="js/vendor/supabase.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
