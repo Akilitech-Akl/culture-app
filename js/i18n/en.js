@@ -146,6 +146,11 @@ export default {
   'ann.pin': "Pin to top", 'ann.pinned': "Pinned", 'ann.publish': "Publish", 'ann.published': "Announcement published",
   'ann.markread': "I've read it", 'ann.read': "Read", 'ann.unread': "Unread", 'ann.readby': "have read", 'ann.readers': "Read receipts",
   'ann.empty': "No announcements", 'ann.empty.sub': "Announcements from management will appear here.", 'ann.delete.confirm': "Delete this announcement?",
+  'ann.popup.title': "New announcement",
+  'push.ask.title': "Turn on notifications", 'push.ask.later': "Later",
+  'push.ask.text': "So you never miss an announcement, a message or a task, allow Culture to send notifications to this device, even when the app is closed.",
+  'push.ask.ios': "On iPhone, notifications only work once Culture is installed: open this site in Safari, tap Share then “Add to Home Screen”, and reopen Culture from that icon.",
+  'push.ask.denied': "Notifications are blocked on this device, so you may miss announcements. Allow them for this site in your browser settings.",
 
   // ---- Files ----
   'files.title': "Files", 'files.subtitle': "Shared documents, organised by folder.", 'files.company': "Company",

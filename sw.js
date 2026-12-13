@@ -3,8 +3,8 @@
    (nouvelle version à chaque déploiement => mise à jour propre chez les utilisateurs). */
 
 /*STAMP:START*/
-const VERSION = 'd5a02707fee1';
-const PRECACHE = ["./","assets/emblem.jpg","config.js","css/app.css","css/modules.css","icons/apple-touch-icon.png","icons/favicon-32.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","index.html","js/app.js","js/core/auth.js","js/core/cache.js","js/core/data.js","js/core/dom.js","js/core/i18n.js","js/core/icons.js","js/core/install.js","js/core/push.js","js/core/router.js","js/core/shell.js","js/core/state.js","js/core/supabase.js","js/core/theme.js","js/core/ui.js","js/core/util.js","js/i18n/en.js","js/i18n/fr.js","js/theme-boot.js","js/vendor/supabase.js","js/views/announcements.js","js/views/calendar.js","js/views/chat.js","js/views/files.js","js/views/finance.js","js/views/home.js","js/views/office.js","js/views/reports.js","js/views/requests.js","js/views/settings.js","js/views/tasks.js","js/views/team.js","manifest.webmanifest"];
+const VERSION = 'e5ff2d562f95';
+const PRECACHE = ["./","assets/emblem.jpg","config.js","css/app.css","css/modules.css","icons/apple-touch-icon.png","icons/favicon-32.png","icons/icon-192.png","icons/icon-512.png","icons/icon-maskable-512.png","index.html","js/app.js","js/core/alerts.js","js/core/auth.js","js/core/cache.js","js/core/data.js","js/core/dom.js","js/core/i18n.js","js/core/icons.js","js/core/install.js","js/core/push.js","js/core/router.js","js/core/shell.js","js/core/state.js","js/core/supabase.js","js/core/theme.js","js/core/ui.js","js/core/util.js","js/i18n/en.js","js/i18n/fr.js","js/theme-boot.js","js/vendor/supabase.js","js/views/announcements.js","js/views/calendar.js","js/views/chat.js","js/views/files.js","js/views/finance.js","js/views/home.js","js/views/office.js","js/views/reports.js","js/views/requests.js","js/views/settings.js","js/views/tasks.js","js/views/team.js","manifest.webmanifest"];
 /*STAMP:END*/
 
 const SHELL_CACHE = `culture-shell-${VERSION}`;
@@ -88,14 +88,17 @@ self.addEventListener('push', (event) => {
     const ua = self.navigator.userAgent || '';
     const canStaySilent = /Chrome|Firefox/.test(ua) && !/iPhone|iPad|iPod/.test(ua);
     if (focused && canStaySilent) return;
+    // Une annonce reste à l'écran jusqu'à ce que la personne la touche, avec une vibration plus marquée
+    const important = data.type === 'announcement';
     await self.registration.showNotification(data.title || 'Culture', {
       body: data.body || '',
       icon: 'icons/icon-192.png',
       badge: 'icons/favicon-32.png',
       tag: data.tag || undefined,
       renotify: !!data.tag,
+      requireInteraction: important,
       data: { url: data.url || '#/home' },
-      vibrate: [80, 40, 80],
+      vibrate: important ? [300, 120, 300, 120, 300] : [80, 40, 80],
     });
   })());
 });

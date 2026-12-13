@@ -193,6 +193,8 @@ a.kpi:hover { text-decoration: none; transform: translateY(-1px); border-color: 
 .ann { display: grid; gap: 8px; margin-bottom: 12px; }
 .ann--pinned { border-left: 4px solid var(--accent); }
 .ann--unread { box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow); }
+.modal--alert .ann__title { font-size: 1.3rem; }
+.alert-ic { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: var(--accent-soft); color: var(--gold-700); }
 .ann__title { font-size: 1.12rem; }
 .ann__foot { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 4px; flex-wrap: wrap; gap: 8px; }
 .rep, .req { display: grid; gap: 10px; }

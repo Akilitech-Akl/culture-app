@@ -146,6 +146,11 @@ export default {
   'ann.pin': "Épingler en haut", 'ann.pinned': "Épinglée", 'ann.publish': "Publier", 'ann.published': "Annonce publiée",
   'ann.markread': "J'ai lu", 'ann.read': "Lu", 'ann.unread': "Non lu", 'ann.readby': "ont lu", 'ann.readers': "Accusés de lecture",
   'ann.empty': "Aucune annonce", 'ann.empty.sub': "Les annonces de la direction apparaîtront ici.", 'ann.delete.confirm': "Supprimer cette annonce ?",
+  'ann.popup.title': "Nouvelle annonce",
+  'push.ask.title': "Activez les notifications", 'push.ask.later': "Plus tard",
+  'push.ask.text': "Pour ne manquer aucune annonce, aucun message ni aucune tâche, autorisez Culture à vous envoyer des notifications sur cet appareil, même quand l'application est fermée.",
+  'push.ask.ios': "Sur iPhone, les notifications ne fonctionnent qu'une fois Culture installée : ouvrez ce site dans Safari, touchez Partager puis « Sur l'écran d'accueil », et rouvrez Culture depuis cette icône.",
+  'push.ask.denied': "Les notifications sont bloquées sur cet appareil : vous risquez de manquer les annonces. Autorisez-les dans les réglages du navigateur pour ce site.",
 
   // ---- Fichiers ----
   'files.title': "Fichiers", 'files.subtitle': "Documents partagés, classés par dossier.", 'files.company': "Entreprise",

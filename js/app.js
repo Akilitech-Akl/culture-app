@@ -18,6 +18,7 @@ import {
   buildShell, parseHash, setActiveNav, NAV, refreshRequestBadge, foregroundToast, updateBadges, navigate, closeDrawer,
 } from './core/shell.js';
 import { syncPushOnStart } from './core/push.js';
+import { runAlerts, showUnreadAnnouncements } from './core/alerts.js';
 
 const VIEWS = {
   home: () => import('./views/home.js'),
@@ -144,6 +145,7 @@ async function boot(session) {
   syncPushOnStart();
   if (!location.hash || /access_token|type=|error/.test(location.hash)) history.replaceState(null, '', '#/home');
   route();
+  setTimeout(() => { if (bootedFor === me.id) runAlerts(); }, 800);
 }
 
 function wire() {
@@ -157,6 +159,9 @@ function wire() {
     if (before !== after) { viewEl = buildShell(root); updateBadges(); route(); toast(t('app.permsChanged'), 'info'); }
   }, 600);
   unsubs.push(
+    bus.on('rt:announcements', debounce((p) => {
+      if (p?.eventType === 'INSERT' && p.new?.created_by !== S.me?.id) showUnreadAnnouncements();
+    }, 800)),
     bus.on('rt:messages', reloadOverview),
     bus.on('rt:channel_members', reloadOverview),
     bus.on('rt:profiles', reloadDirectory),
