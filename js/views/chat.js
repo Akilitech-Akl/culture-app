@@ -3,7 +3,7 @@ import { h, mount, clear } from '../core/dom.js';
 import { icon } from '../core/icons.js';
 import { t } from '../core/i18n.js';
 import { S, bus, isManager, canCreateGroup } from '../core/state.js';
-import { activeUsers, refreshOverview } from '../core/data.js';
+import { activeUsers, refreshOverview, isOnline } from '../core/data.js';
 import { cache } from '../core/cache.js';
 import { avatar, pill, openModal, confirmBox, openMenu, emptyState, loadingBlock, fail, toast, userName, userOf, poleName, field } from '../core/ui.js';
 import { debounce, dayLabel, fmtTime, linkify, uuid, safeFileName, bytes, copyText, isCoarse, sameDay, relTime } from '../core/util.js';
@@ -12,7 +12,17 @@ import { go } from '../core/router.js';
 const MAX_FILE = 25 * 1024 * 1024;
 const PAGE = 50;
 const OUTBOX_KEY = 'culture.outbox';
+const VOICE_MAX = 5 * 60;                       // durée max d'une note vocale (secondes)
+const VOICE_MARK = '🎤';                        // début du texte d'une note vocale (aperçus et notifications)
 let ctx = null;
+let pendingPrivate = null;                      // citation à préremplir après « Répondre en privé »
+
+const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const voiceSupported = () => !!(window.MediaRecorder && navigator.mediaDevices?.getUserMedia);
+function pickAudioType() {
+  return ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus']
+    .find((m) => MediaRecorder.isTypeSupported?.(m)) || '';
+}
 
 // ---------- File d'attente hors-ligne (messages texte) ----------
 const outbox = {
@@ -123,6 +133,15 @@ export default async function render(container, route) {
   // ----- fil de discussion -----
   const scroller = h('div', { class: 'thread__scroll' });
   const composer = buildComposer();
+  let headSub = null;
+  function headText(c) {
+    if (c.kind === 'dm') {
+      const partner = userOf(st.partner.get(c.id));
+      return isOnline(partner) ? t('chat.online') : partner?.title || t(`role.${partner?.role || 'member'}`);
+    }
+    const on = st.members.filter((x) => x.user_id !== S.me.id && isOnline(userOf(x.user_id))).length;
+    return [`${st.members.length || ''} ${t('chat.members')}`.trim(), on ? `${on} ${t('chat.online.count')}` : ''].filter(Boolean).join(' · ');
+  }
   function drawThreadShell() {
     document.body.classList.toggle('chat-open', !!st.cur);
     root.classList.toggle('chat--thread', !!st.cur);
@@ -133,22 +152,28 @@ export default async function render(container, route) {
     const c = chan(st.cur);
     if (!c) { mount(threadPane, emptyState('lock', t('chat.notfound'), '')); return; }
     const sup = !isMember(c.id);
-    const partner = c.kind === 'dm' ? userOf(st.partner.get(c.id)) : null;
-    const sub = c.kind === 'dm'
-      ? (partner?.last_seen && Date.now() - new Date(partner.last_seen) < 5 * 60_000 ? t('chat.online') : partner?.title || t(`role.${partner?.role || 'member'}`))
-      : `${st.members.length || ''} ${t('chat.members')}`.trim();
+    headSub = h('small', {}, headText(c));
     mount(threadPane,
       h('div', { class: 'thread__head' },
         h('button', { class: 'icon-btn thread__back', type: 'button', 'aria-label': t('common.back'), onclick: () => go('chat') }, icon('back', 22)),
         chanIcon(c, 38),
-        h('button', { class: 'thread__title', type: 'button', onclick: openInfo }, h('strong', {}, chanName(c)), h('small', {}, sub)),
+        h('button', { class: 'thread__title', type: 'button', onclick: openInfo }, h('strong', {}, chanName(c)), headSub),
         h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('chat.info'), onclick: openInfo }, icon('more', 20))),
       sup ? h('div', { class: 'supervise-bar' }, icon('eye', 15), t('chat.supervision')) : null,
       scroller,
       sup ? null : composer.el);
   }
 
-  function msgNode(m, prev, lastMineId, partnerRead) {
+  const isVoiceMsg = (m) => (m.attachments || []).some((a) => a.voice) || (m._files || []).some((f) => f._voice);
+
+  // Qui a lu un message : membres (hors l'auteur) dont la dernière lecture du canal est postérieure au message
+  function readersOf(m) {
+    const others = st.members.filter((x) => x.user_id !== m.user_id);
+    const read = others.filter((x) => x.last_read_at && new Date(x.last_read_at) >= new Date(m.created_at));
+    return { read, unread: others.filter((x) => !read.includes(x)) };
+  }
+
+  function msgNode(m, prev, lastMineId) {
     const mine = m.user_id === S.me.id;
     const grouped = !!prev && prev.user_id === m.user_id && (new Date(m.created_at) - new Date(prev.created_at)) < 5 * 60_000 && !prev.deleted;
     const c = chan(st.cur);
@@ -156,36 +181,104 @@ export default async function render(container, route) {
     const memberNames = st.members.map((x) => userName(x.user_id));
     const quoted = m.reply_to ? st.msgs.find((x) => x.id === m.reply_to) : null;
     const bubble = h('div', { class: `bubble ${m._failed ? 'is-failed' : ''} ${m._pending ? 'is-pending' : ''}` });
-    if (quoted) bubble.appendChild(h('div', { class: 'quote' }, h('strong', {}, userName(quoted.user_id)), h('span', {}, quoted.deleted ? t('chat.deleted') : (quoted.body || '📎'))));
+    if (quoted) bubble.appendChild(h('button', { class: 'quote', type: 'button', onclick: () => jumpTo(quoted.id) }, h('strong', {}, userName(quoted.user_id)), h('span', {}, quoted.deleted ? t('chat.deleted') : (quoted.body || '📎'))));
     if (m.deleted) bubble.appendChild(h('em', { class: 'muted' }, t('chat.deleted')));
     else {
-      if (m.body) bubble.appendChild(h('div', { class: 'bubble__text' }, linkify(m.body, memberNames)));
+      if (m.body && !(isVoiceMsg(m) && m.body.startsWith(VOICE_MARK))) bubble.appendChild(h('div', { class: 'bubble__text' }, linkify(m.body, memberNames)));
       (m.attachments || []).forEach((a) => bubble.appendChild(attachmentNode(a)));
-      if (m._files?.length) m._files.forEach((f) => bubble.appendChild(h('div', { class: 'attach attach--file' }, icon('upload', 16), h('span', {}, f.name))));
+      if (m._files?.length) m._files.forEach((f) => bubble.appendChild(h('div', { class: 'attach attach--file' }, icon(f._voice ? 'mic' : 'upload', 16), h('span', {}, f._voice ? `${t('chat.voice.label')} · ${fmtDur(f._voice)}` : f.name))));
     }
     const meta = h('div', { class: 'bubble__meta' }, fmtTime(m.created_at), m.edited_at && !m.deleted ? ` · ${t('chat.edited')}` : '',
       m._pending ? h('span', {}, ' ', icon('clock', 12)) : null);
     bubble.appendChild(meta);
     const canMod = isManager() && c && c.kind !== 'dm';
-    const actions = (m.deleted || m._pending) ? null : h('button', { class: 'msg__more icon-btn icon-btn--sm', type: 'button', 'aria-label': t('chat.actions'),
+    const live = !m.deleted && !m._pending;
+    const actions = !live ? null : h('button', { class: 'msg__more icon-btn icon-btn--sm', type: 'button', 'aria-label': t('chat.actions'),
       onclick: (e) => openMenu(e.currentTarget, [
-        canWrite() ? { label: t('chat.reply'), icon: 'reply', onClick: () => { st.reply = m; composer.showReply(); composer.focus(); } } : null,
-        m.body ? { label: t('common.copy'), icon: 'file', onClick: () => copyText(m.body).then(() => toast(t('common.copied'), 'success')) } : null,
-        mine && m.body ? { label: t('common.edit'), icon: 'edit', onClick: () => editMessage(m) } : null,
+        canWrite() ? { label: t('chat.reply'), icon: 'reply', onClick: () => startReply(m) } : null,
+        (!mine && c?.kind !== 'dm' && author?.active !== false) ? { label: t('chat.reply.private'), icon: 'user', onClick: () => replyPrivately(m) } : null,
+        mine ? { label: t('chat.readinfo'), icon: 'eye', onClick: () => openReadInfo(m) } : null,
+        m.body && !isVoiceMsg(m) ? { label: t('common.copy'), icon: 'file', onClick: () => copyText(m.body).then(() => toast(t('common.copied'), 'success')) } : null,
+        mine && m.body && !isVoiceMsg(m) ? { label: t('common.edit'), icon: 'edit', onClick: () => editMessage(m) } : null,
         (mine || canMod) ? { divider: true } : null,
         (mine || canMod) ? { label: t('common.delete'), icon: 'trash', danger: true, onClick: () => deleteMessage(m, mine) } : null,
       ]) }, icon('more', 18));
+    const replyBtn = (live && canWrite()) ? h('button', { class: 'msg__reply icon-btn icon-btn--sm', type: 'button', 'aria-label': t('chat.reply'), onclick: () => startReply(m) }, icon('reply', 16)) : null;
     const failedBar = m._failed ? h('button', { class: 'link-btn small', type: 'button', onclick: () => retrySend(m) }, t('chat.retry')) : null;
-    const seen = (m.id === lastMineId && partnerRead) ? h('div', { class: 'seen' }, icon('check', 12), t('chat.seen')) : null;
-    return h('div', { class: `msg ${mine ? 'msg--me' : ''} ${grouped ? 'msg--grouped' : ''}`, dataset: { id: m.id } },
-      (!mine && !grouped) ? avatar(author, 34) : (!mine ? h('span', { class: 'msg__sp' }) : null),
+    let seen = null;
+    if (m.id === lastMineId) {
+      const { read, unread } = readersOf(m);
+      if (c?.kind === 'dm') seen = read.length ? h('div', { class: 'seen' }, icon('check', 12), t('chat.seen')) : null;
+      else if (read.length || unread.length) {
+        seen = h('button', { class: 'seen seen--btn', type: 'button', onclick: () => openReadInfo(m) }, icon('eye', 12),
+          !unread.length ? t('chat.seen.all') : `${t('chat.seen.by')} ${read.length}/${read.length + unread.length}`);
+      }
+    }
+    const node = h('div', { class: `msg ${mine ? 'msg--me' : ''} ${grouped ? 'msg--grouped' : ''}`, dataset: { id: m.id } },
+      (!mine && !grouped) ? avatar(author, 34, { presence: true }) : (!mine ? h('span', { class: 'msg__sp' }) : null),
       h('div', { class: 'msg__col' },
         (!mine && !grouped && c?.kind !== 'dm') ? h('div', { class: 'msg__author' }, h('strong', {}, userName(m.user_id)), author?.role && author.role !== 'member' ? pill(t(`role.${author.role}`), 'gold') : null) : null,
-        h('div', { class: 'msg__row' }, mine ? actions : null, bubble, mine ? null : actions),
+        h('div', { class: 'msg__row' }, mine ? actions : null, mine ? replyBtn : null, bubble, mine ? null : replyBtn, mine ? null : actions),
         failedBar, seen));
+    if (live && canWrite()) swipeToReply(node, m);
+    return node;
+  }
+
+  function startReply(m) { st.reply = m; composer.showReply(); composer.focus(); }
+
+  // Glisser un message vers la droite (téléphone) pour y répondre
+  function swipeToReply(el, m) {
+    let x0 = null; let y0 = 0; let dx = 0;
+    el.addEventListener('touchstart', (e) => { const p = e.touches[0]; x0 = p.clientX; y0 = p.clientY; dx = 0; }, { passive: true });
+    el.addEventListener('touchmove', (e) => {
+      if (x0 === null) return;
+      const p = e.touches[0]; dx = p.clientX - x0;
+      if (Math.abs(p.clientY - y0) > 30) { x0 = null; el.style.transform = ''; return; }
+      if (dx > 0) el.style.transform = `translateX(${Math.min(dx, 70)}px)`;
+    }, { passive: true });
+    const end = () => { el.style.transform = ''; if (x0 !== null && dx > 55) startReply(m); x0 = null; };
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', () => { el.style.transform = ''; x0 = null; });
+  }
+
+  // Clic sur une citation : remonte jusqu'au message d'origine et le fait clignoter
+  function jumpTo(id) {
+    const el = scroller.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (!el) { toast(t('chat.quote.older'), 'info'); return; }
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el.classList.remove('is-flash'); void el.offsetWidth; el.classList.add('is-flash');
+    setTimeout(() => el.classList.remove('is-flash'), 1600);
+  }
+
+  // Répond à l'auteur dans une conversation privée, avec une citation du message d'origine
+  async function replyPrivately(m) {
+    try {
+      const { data, error } = await sb.rpc('get_or_create_dm', { other: m.user_id });
+      if (error) throw error;
+      const excerpt = (m.body || '📎').replace(/\s+/g, ' ').slice(0, 120);
+      pendingPrivate = `↪ ${chanName(chan(st.cur))} : « ${excerpt}${(m.body || '').length > 120 ? '…' : ''} »\n`;
+      await loadChannels(); drawList(); go(`chat/${data}`);
+    } catch (e) { fail(e); }
+  }
+
+  function openReadInfo(m) {
+    const { read, unread } = readersOf(m);
+    const row = (x) => { const u = userOf(x.user_id); return h('div', { class: 'list__item' }, avatar(u, 34, { presence: true, noTitle: true }),
+      h('div', { class: 'list__main' }, h('strong', {}, u?.full_name || '—'), h('small', {}, isOnline(u) ? t('chat.online') : [t(`role.${u?.role || 'member'}`), u?.pole_id ? poleName(u.pole_id) : ''].filter(Boolean).join(' · ')))); };
+    openModal({ title: t('chat.readinfo'), content: h('div', { class: 'stack' },
+      h('h3', {}, `${t('chat.read.yes')} (${read.length})`),
+      read.length ? h('div', { class: 'list' }, read.map(row)) : h('p', { class: 'muted' }, t('chat.read.none')),
+      h('h3', {}, `${t('chat.read.no')} (${unread.length})`),
+      unread.length ? h('div', { class: 'list' }, unread.map(row)) : h('p', { class: 'muted' }, t('chat.seen.all'))),
+      actions: [{ label: t('common.close'), kind: 'primary' }] });
   }
 
   function attachmentNode(a) {
+    if (a.voice || (a.mime || '').startsWith('audio/')) {
+      const audio = h('audio', { class: 'voice__audio', controls: true, preload: 'metadata' });
+      signedUrl(a.path).then((u) => { audio.src = u; }).catch(() => {});
+      return h('div', { class: 'voice' }, icon('mic', 16), audio, a.duration ? h('small', {}, fmtDur(a.duration)) : null);
+    }
     if ((a.mime || '').startsWith('image/')) {
       const img = h('img', { class: 'attach__img', alt: a.name, loading: 'lazy' });
       signedUrl(a.path).then((u) => { img.src = u; }).catch(() => {});
@@ -211,15 +304,11 @@ export default async function render(container, route) {
     if (st.loadingMsgs && !st.msgs.length) { scroller.appendChild(loadingBlock()); return; }
     if (st.hasMore) scroller.appendChild(h('div', { class: 'center' }, h('button', { class: 'btn btn--ghost btn--sm', type: 'button', onclick: loadOlder }, t('chat.older'))));
     if (!st.msgs.length) scroller.appendChild(h('div', { class: 'thread__first' }, emptyState('chat', t('chat.first'), t('chat.first.sub'))));
-    const c = chan(st.cur);
-    const partnerId = c?.kind === 'dm' ? st.partner.get(c.id) : null;
-    const pm = partnerId ? st.members.find((x) => x.user_id === partnerId) : null;
     const lastMine = [...st.msgs].reverse().find((m) => m.user_id === S.me.id && !m.deleted && !m._pending);
-    const partnerRead = lastMine && pm && new Date(pm.last_read_at) >= new Date(lastMine.created_at);
     let prev = null;
     st.msgs.forEach((m) => {
       if (!prev || !sameDay(prev.created_at, m.created_at)) scroller.appendChild(h('div', { class: 'daysep' }, h('span', {}, dayLabel(m.created_at))));
-      scroller.appendChild(msgNode(m, (prev && sameDay(prev.created_at, m.created_at)) ? prev : null, lastMine?.id, partnerRead));
+      scroller.appendChild(msgNode(m, (prev && sameDay(prev.created_at, m.created_at)) ? prev : null, lastMine?.id));
       prev = m;
     });
     if (stick || nearBottom) scroller.scrollTop = scroller.scrollHeight;
@@ -270,6 +359,7 @@ export default async function render(container, route) {
     composer.reset();
     await loadMessages(id);
     drawList();
+    if (pendingPrivate && st.cur === id && canWrite()) { composer.prefill(pendingPrivate); pendingPrivate = null; }
   }
 
   // ----- composition -----
@@ -280,14 +370,25 @@ export default async function render(container, route) {
     const fileBar = h('div', { class: 'composer__files', hidden: true });
     const mentionBox = h('div', { class: 'mention-box', hidden: true });
     const sendBtn = h('button', { class: 'btn btn--primary composer__send', type: 'button', 'aria-label': t('common.send'), onclick: () => send() }, icon('send', 20));
+    const micBtn = h('button', { class: 'btn btn--primary composer__send', type: 'button', 'aria-label': t('chat.voice.record'), title: t('chat.voice.record'), onclick: () => startRec() }, icon('mic', 20));
+    const recBar = h('div', { class: 'composer__rec', hidden: true });
+    const row = h('div', { class: 'composer__row' },
+      h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('chat.attach'), onclick: () => fileInput.click() }, icon('paperclip', 22)),
+      ta, sendBtn, micBtn, fileInput);
+    // Micro quand rien n'est écrit, bouton d'envoi sinon (comme dans les messageries habituelles)
+    const syncBtns = () => {
+      const empty = !ta.value.trim() && !st.files.length;
+      micBtn.hidden = !(empty && voiceSupported());
+      sendBtn.hidden = !micBtn.hidden;
+    };
 
     const api = {
-      el: h('div', { class: 'composer' }, replyBar, fileBar, mentionBox,
-        h('div', { class: 'composer__row' },
-          h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('chat.attach'), onclick: () => fileInput.click() }, icon('paperclip', 22)),
-          ta, sendBtn, fileInput)),
+      el: h('div', { class: 'composer' }, replyBar, fileBar, mentionBox, row, recBar),
       focus: () => ta.focus(),
-      reset() { ta.value = ''; ta.style.height = 'auto'; st.reply = null; st.files = []; api.showReply(); api.showFiles(); mentionBox.hidden = true; },
+      reset() { stopRec(true); ta.value = ''; ta.style.height = 'auto'; st.reply = null; st.files = []; api.showReply(); api.showFiles(); mentionBox.hidden = true; },
+      prefill(text) { ta.value = text; grow(); syncBtns(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); },
+      abort: () => stopRec(true),
+      sync: () => syncBtns(),
       showReply() {
         replyBar.hidden = !st.reply;
         if (!st.reply) return;
@@ -298,10 +399,56 @@ export default async function render(container, route) {
         fileBar.hidden = !st.files.length;
         mount(fileBar, st.files.map((f, i) => h('span', { class: 'fchip' }, icon(f.type.startsWith('image/') ? 'image' : 'file', 14), h('span', {}, f.name), h('small', {}, bytes(f.size)),
           h('button', { class: 'fchip__x', type: 'button', 'aria-label': t('common.remove'), onclick: () => { st.files.splice(i, 1); api.showFiles(); } }, icon('x', 12)))));
+        syncBtns();
       },
     };
+
+    // ----- notes vocales -----
+    let rec = null;
+    async function startRec() {
+      if (rec || !canWrite()) return;
+      let stream;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast(t('chat.voice.denied'), 'error'); return; }
+      const type = pickAudioType();
+      let mr;
+      try { mr = new MediaRecorder(stream, type ? { mimeType: type } : undefined); } catch { stream.getTracks().forEach((tr) => tr.stop()); toast(t('chat.voice.unsupported'), 'error'); return; }
+      rec = { mr, stream, chunks: [], t0: Date.now(), cancelled: false, timer: null };
+      const r = rec;
+      mr.ondataavailable = (e) => { if (e.data?.size) r.chunks.push(e.data); };
+      mr.onstop = () => finishRec(r);
+      mr.start(250);
+      const clock = h('span', { class: 'rec__time' }, '0:00');
+      r.timer = setInterval(() => {
+        const s = Math.floor((Date.now() - r.t0) / 1000);
+        clock.textContent = fmtDur(s);
+        if (s >= VOICE_MAX) stopRec(false);
+      }, 250);
+      mount(recBar, h('span', { class: 'rec__dot' }), clock, h('span', { class: 'rec__hint' }, t('chat.voice.recording')),
+        h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('chat.voice.cancel'), title: t('chat.voice.cancel'), onclick: () => stopRec(true) }, icon('trash', 20)),
+        h('button', { class: 'btn btn--primary composer__send', type: 'button', 'aria-label': t('chat.voice.send'), title: t('chat.voice.send'), onclick: () => stopRec(false) }, icon('send', 20)));
+      row.hidden = true; recBar.hidden = false;
+    }
+    function stopRec(cancel) {
+      if (!rec) return;
+      rec.cancelled = cancel; clearInterval(rec.timer);
+      if (rec.mr.state !== 'inactive') rec.mr.stop(); else finishRec(rec);
+    }
+    function finishRec(r) {
+      if (rec === r) rec = null;
+      r.stream.getTracks().forEach((tr) => tr.stop());
+      row.hidden = false; recBar.hidden = true; clear(recBar);
+      const secs = Math.max(1, Math.round((Date.now() - r.t0) / 1000));
+      if (r.cancelled || !r.chunks.length || Date.now() - r.t0 < 700) return;
+      const mime = (r.mr.mimeType || r.chunks[0].type || 'audio/webm').split(';')[0];
+      const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
+      const file = new File(r.chunks, `note-vocale-${Date.now()}.${ext}`, { type: mime });
+      file._voice = Math.min(secs, VOICE_MAX);
+      send(file);
+    }
+
     const grow = () => { ta.style.height = 'auto'; ta.style.height = `${Math.min(ta.scrollHeight, 160)}px`; };
-    ta.addEventListener('input', () => { grow(); mentionCheck(); });
+    ta.addEventListener('input', () => { grow(); mentionCheck(); syncBtns(); });
+    syncBtns();
     ta.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey && !isCoarse() && mentionBox.hidden) { e.preventDefault(); send(); }
       if (e.key === 'Escape') mentionBox.hidden = true;
@@ -330,14 +477,16 @@ export default async function render(container, route) {
     return api;
   }
 
-  async function send() {
+  // voice : fichier audio d'une note vocale (sinon, envoie le texte et les pièces jointes du champ de saisie)
+  async function send(voice) {
     if (!canWrite()) return;
     const ta = composer.el.querySelector('textarea');
-    const body = ta.value.trim();
-    const files = st.files.slice();
+    const body = voice ? `${VOICE_MARK} ${t('chat.voice.label')}` : ta.value.trim();
+    const files = voice ? [voice] : st.files.slice();
     if (!body && !files.length) return;
     const tmp = { id: `tmp-${uuid()}`, channel_id: st.cur, user_id: S.me.id, body, reply_to: st.reply?.id || null, attachments: [], _files: files, created_at: new Date().toISOString(), _pending: true };
-    ta.value = ''; ta.style.height = 'auto'; st.files = []; st.reply = null; composer.showReply(); composer.showFiles();
+    if (!voice) { ta.value = ''; ta.style.height = 'auto'; st.files = []; }
+    st.reply = null; composer.showReply(); composer.showFiles();
     st.msgs.push(tmp); drawMessages(true);
     if (!navigator.onLine && !files.length) {
       outbox.push({ tmpId: tmp.id, user: S.me.id, channel_id: tmp.channel_id, body, reply_to: tmp.reply_to });
@@ -353,7 +502,7 @@ export default async function render(container, route) {
       for (const f of tmp._files || []) {
         const path = `chat/${tmp.channel_id}/${uuid()}-${safeFileName(f.name)}`;
         await uploadFile(path, f);
-        attachments.push({ path, name: f.name, size: f.size, mime: f.type || 'application/octet-stream' });
+        attachments.push({ path, name: f.name, size: f.size, mime: f.type || 'application/octet-stream', ...(f._voice ? { voice: true, duration: f._voice } : {}) });
       }
       const { data, error } = await sb.from('messages').insert({ channel_id: tmp.channel_id, body: tmp.body, reply_to: tmp.reply_to, attachments }).select().single();
       if (error) throw error;
@@ -515,6 +664,7 @@ export default async function render(container, route) {
     bus.on('rt:channel_members', debounce(async () => { if (st.cur) { await reloadMembers(); drawMessages(false); } await loadChannels(); drawList(); }, 500)),
     bus.on('chat:sent', ({ tmpId, row }) => replaceTmp(tmpId, row)),
     bus.on('directory', () => { drawList(); }),
+    bus.on('presence', () => { const c = chan(st.cur); if (headSub && c) headSub.textContent = headText(c); }),
   ];
   const onVis = () => { if (document.visibilityState === 'visible') markRead(); };
   document.addEventListener('visibilitychange', onVis);
@@ -529,6 +679,7 @@ export default async function render(container, route) {
   await select(route.id || null);
   flushOutbox();
   return () => {
+    composer.abort();
     offs.forEach((f) => f()); document.removeEventListener('visibilitychange', onVis);
     document.body.classList.remove('chat-open'); ctx = null;
   };

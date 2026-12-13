@@ -3,6 +3,7 @@ import { icon } from './icons.js';
 import { t } from './i18n.js';
 import { initials, hueFrom, errMsg } from './util.js';
 import { S } from './state.js';
+import { isOnline } from './data.js';
 
 // ---------- Toasts ----------
 export function toast(msg, type = 'info', ms = 3600) {
@@ -145,10 +146,14 @@ export function avatar(user, size = 36, opts = {}) {
     el.appendChild(document.createTextNode(initials(name)));
   }
   if (opts.presence) {
-    const on = user?.last_seen && Date.now() - new Date(user.last_seen).getTime() < 5 * 60_000;
-    el.appendChild(h('i', { class: `presence ${on ? 'on' : ''}` }));
+    el.appendChild(h('i', { class: `presence ${isOnline(user) ? 'on' : ''}`, dataset: { uid: user?.id || '' } }));
   }
   return el;
+}
+
+// Met à jour les points verts déjà affichés quand la présence change (sans redessiner les écrans)
+export function refreshPresenceDots() {
+  document.querySelectorAll('.presence[data-uid]').forEach((d) => d.classList.toggle('on', isOnline(S.userMap.get(d.dataset.uid))));
 }
 
 export const pill = (text, tone = 'neutral', extra = '') => h('span', { class: `pill pill--${tone} ${extra}` }, text);

@@ -4,7 +4,7 @@ import { initLang, setLang, t } from './core/i18n.js';
 import { initTheme, applyTheme } from './core/theme.js';
 import { initInstall } from './core/install.js';
 import { h, mount } from './core/dom.js';
-import { loadingBlock, emptyState, btn, toastAction, toast } from './core/ui.js';
+import { loadingBlock, emptyState, btn, toastAction, toast, refreshPresenceDots } from './core/ui.js';
 import { debounce } from './core/util.js';
 import { cache } from './core/cache.js';
 import {
@@ -162,6 +162,7 @@ function wire() {
     bus.on('rt:announcements', debounce((p) => {
       if (p?.eventType === 'INSERT' && p.new?.created_by !== S.me?.id) showUnreadAnnouncements();
     }, 800)),
+    bus.on('presence', refreshPresenceDots),
     bus.on('rt:messages', reloadOverview),
     bus.on('rt:channel_members', reloadOverview),
     bus.on('rt:profiles', reloadDirectory),

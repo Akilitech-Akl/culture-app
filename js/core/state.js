@@ -10,6 +10,7 @@ export const S = {
   lang: 'fr',
   theme: 'auto',
   overview: new Map(),   // channel_id -> {unread,last_at,last_body,last_user}
+  online: null,          // Set des user_id connectés en ce moment (présence temps réel), null tant qu'inconnu
   route: { name: 'home', id: null, query: {} },
 };
 

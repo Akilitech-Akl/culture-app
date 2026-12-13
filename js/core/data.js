@@ -96,11 +96,26 @@ export function setupResync(onResync) {
   window.addEventListener('online', go);
 }
 
-// Présence : met à jour last_seen toutes les 2 minutes
+// Présence : met à jour last_seen toutes les 2 minutes (repli), et annonce en direct qui a l'application ouverte
 let presenceTimer = null;
+let onlineCh = null;
 export function startPresence() {
   stopPresence();
   const ping = () => { if (document.visibilityState === 'visible' && navigator.onLine) sb.rpc('touch_presence').then(() => {}, () => {}); };
   ping(); presenceTimer = setInterval(ping, 120_000);
+  if (!sb || !S.me) return;
+  onlineCh = sb.channel('culture-online', { config: { presence: { key: S.me.id } } });
+  onlineCh.on('presence', { event: 'sync' }, () => {
+    S.online = new Set(Object.keys(onlineCh.presenceState()));
+    bus.emit('presence');
+  });
+  onlineCh.subscribe((status) => { if (status === 'SUBSCRIBED') onlineCh.track({ at: Date.now() }).catch(() => {}); });
 }
-export function stopPresence() { clearInterval(presenceTimer); presenceTimer = null; }
+export function stopPresence() {
+  clearInterval(presenceTimer); presenceTimer = null;
+  if (onlineCh) { try { sb.removeChannel(onlineCh); } catch { /* ignore */ } onlineCh = null; }
+  S.online = null;
+}
+export const isOnline = (u) => !!u && (S.online
+  ? S.online.has(u.id)
+  : !!u.last_seen && Date.now() - new Date(u.last_seen).getTime() < 5 * 60_000);

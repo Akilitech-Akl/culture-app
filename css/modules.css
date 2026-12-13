@@ -289,9 +289,12 @@ body[data-route="chat"] .view__inner { max-width: none; height: 100%; margin: 0;
 .msg--me .msg__col { justify-items: end; }
 .msg__author { font-size: .8rem; display: flex; gap: 6px; align-items: center; margin: 0 0 1px 4px; }
 .msg__row { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.msg__more { opacity: 0; transition: opacity .15s; }
-.msg:hover .msg__more, .msg__more:focus-visible { opacity: 1; }
-@media (pointer: coarse) { .msg__more { opacity: .5; } }
+.msg__more, .msg__reply { opacity: 0; transition: opacity .15s; }
+.msg:hover .msg__more, .msg__more:focus-visible, .msg:hover .msg__reply, .msg__reply:focus-visible { opacity: 1; }
+@media (pointer: coarse) { .msg__more { opacity: .5; } .msg__reply { display: none; } }
+.msg { transition: transform .18s ease-out; }
+.msg.is-flash .bubble { animation: msgflash 1.5s ease-out; }
+@keyframes msgflash { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
 .bubble { background: var(--bubble-other); border: 1px solid var(--border); padding: 7px 12px 5px; border-radius: 16px 16px 16px 5px; box-shadow: 0 1px 2px rgba(0,0,0,.05); min-width: 0; max-width: 100%; }
 .msg--me .bubble { background: var(--bubble-me); color: var(--bubble-me-text); border-color: transparent; border-radius: 16px 16px 5px 16px; }
 .msg--me .bubble a { color: inherit; text-decoration: underline; }
@@ -299,11 +302,21 @@ body[data-route="chat"] .view__inner { max-width: none; height: 100%; margin: 0;
 .bubble__meta { font-size: .66rem; opacity: .65; text-align: right; margin-top: 2px; }
 .bubble.is-pending { opacity: .6; }
 .bubble.is-failed { outline: 1.5px solid var(--danger); }
-.quote { border-left: 3px solid var(--accent); background: rgba(0,0,0,.06); padding: 4px 8px; border-radius: 6px; margin-bottom: 6px; font-size: .82rem; display: grid; }
+.quote { border: 0; border-left: 3px solid var(--accent); background: rgba(0,0,0,.06); color: inherit; font: inherit; text-align: left; cursor: pointer; padding: 4px 8px; border-radius: 6px; margin-bottom: 6px; font-size: .82rem; display: grid; max-width: 100%; }
 .quote span { opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 280px; }
 .mention { color: var(--primary); font-weight: 700; background: var(--primary-soft); border-radius: 4px; padding: 0 3px; }
 .msg--me .mention { background: rgba(255,255,255,.22); color: #fff; }
 .seen { font-size: .7rem; color: var(--muted); display: flex; gap: 3px; align-items: center; justify-content: flex-end; margin-top: 2px; }
+.seen--btn { border: 0; background: none; font-family: inherit; cursor: pointer; padding: 2px 4px; border-radius: 6px; justify-self: end; }
+.seen--btn:hover { color: var(--text); background: var(--surface-2); }
+.voice { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.voice__audio { height: 36px; width: min(240px, 58vw); }
+.voice small { opacity: .75; font-variant-numeric: tabular-nums; }
+.composer__rec { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.rec__dot { width: 12px; height: 12px; border-radius: 50%; background: var(--danger); flex: none; animation: recpulse 1.2s ease-in-out infinite; }
+@keyframes recpulse { 50% { opacity: .35; } }
+.rec__time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.rec__hint { flex: 1; color: var(--muted); font-size: .85rem; }
 .attach { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.07); border: 0; color: inherit; text-align: left; max-width: 100%; }
 .attach--img { padding: 0; background: none; display: block; }
 .attach__img { max-width: min(260px, 70vw); max-height: 220px; border-radius: 10px; display: block; object-fit: cover; min-height: 40px; background: var(--surface-3); }

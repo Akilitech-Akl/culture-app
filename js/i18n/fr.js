@@ -110,6 +110,13 @@ export default {
   'chat.rename': "Renommer", 'chat.reply': "Répondre", 'chat.retry': "Échec de l'envoi — Réessayer",
   'chat.section.dms': "Messages privés", 'chat.section.groups': "Groupes", 'chat.section.teams': "Équipes",
   'chat.seen': "Vu", 'chat.selected': "sélectionné(s)", 'chat.supervision': "Supervision : lecture seule", 'chat.you': "Vous",
+  'chat.seen.by': "Vu par", 'chat.seen.all': "Vu par tout le monde", 'chat.online.count': "en ligne",
+  'chat.readinfo': "Qui a lu ?", 'chat.read.yes': "Lu par", 'chat.read.no': "Pas encore lu", 'chat.read.none': "Personne pour l'instant.",
+  'chat.reply.private': "Répondre en privé", 'chat.quote.older': "Message d'origine plus ancien : chargez les messages précédents.",
+  'chat.voice.label': "Note vocale", 'chat.voice.record': "Enregistrer une note vocale", 'chat.voice.recording': "Enregistrement…",
+  'chat.voice.cancel': "Annuler la note vocale", 'chat.voice.send': "Envoyer la note vocale",
+  'chat.voice.denied': "Micro inaccessible : autorisez le micro pour ce site dans les réglages du navigateur.",
+  'chat.voice.unsupported': "Les notes vocales ne sont pas prises en charge sur ce navigateur.",
 
   // ---- Tâches ----
   'task.title': "Tâches", 'task.subtitle': "Assignez, suivez et terminez le travail de l'équipe.", 'task.new': "Nouvelle tâche", 'task.edit': "Modifier la tâche",

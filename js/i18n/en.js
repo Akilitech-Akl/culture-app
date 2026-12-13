@@ -110,6 +110,13 @@ export default {
   'chat.rename': "Rename", 'chat.reply': "Reply", 'chat.retry': "Failed to send — Retry",
   'chat.section.dms': "Private messages", 'chat.section.groups': "Groups", 'chat.section.teams': "Teams",
   'chat.seen': "Seen", 'chat.selected': "selected", 'chat.supervision': "Supervision: read-only", 'chat.you': "You",
+  'chat.seen.by': "Seen by", 'chat.seen.all': "Seen by everyone", 'chat.online.count': "online",
+  'chat.readinfo': "Who has read it?", 'chat.read.yes': "Read by", 'chat.read.no': "Not read yet", 'chat.read.none': "Nobody yet.",
+  'chat.reply.private': "Reply privately", 'chat.quote.older': "The original message is older: load previous messages.",
+  'chat.voice.label': "Voice note", 'chat.voice.record': "Record a voice note", 'chat.voice.recording': "Recording…",
+  'chat.voice.cancel': "Cancel voice note", 'chat.voice.send': "Send voice note",
+  'chat.voice.denied': "Microphone unavailable: allow the microphone for this site in your browser settings.",
+  'chat.voice.unsupported': "Voice notes are not supported in this browser.",
 
   // ---- Tasks ----
   'task.title': "Tasks", 'task.subtitle': "Assign, follow and complete the team's work.", 'task.new': "New task", 'task.edit': "Edit task",
