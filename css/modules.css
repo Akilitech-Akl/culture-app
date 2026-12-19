@@ -363,3 +363,22 @@ body[data-route="chat"] .view__inner { max-width: none; height: 100%; margin: 0;
 .task-row { border-radius: 0; }
 .task-list .task-row:first-child { border-radius: 12px 12px 0 0; } .task-list .task-row:last-child { border-radius: 0 0 12px 12px; }
 .task-card, .task-card:hover { border-radius: 12px; }
+
+/* Finance — fonds du mois */
+.funds { margin-bottom: 16px; }
+.funds-head { flex-wrap: wrap; gap: 8px; }
+.funds-nav { display: flex; align-items: center; gap: 6px; }
+.funds-month { min-width: 9.5em; text-align: center; text-transform: capitalize; font-size: .92rem; }
+.funds-empty { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 0; }
+.funds-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+@media (max-width: 720px) { .funds-grid { grid-template-columns: 1fr; } }
+.funds-line { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: .9rem; }
+.funds-line strong { white-space: nowrap; }
+.funds-line--big { font-size: 1.02rem; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.funds-line--big strong { font-size: 1.15rem; }
+.funds-line--sub { font-weight: 700; margin-top: 6px; }
+.funds-block .funds-line:not(.funds-line--sub) { padding-left: 14px; color: var(--muted); }
+.funds-line.pos strong { color: var(--ok); } .funds-line.neg strong { color: var(--danger); }
+.funds-group { border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px 2px; margin: 0 0 12px; }
+.funds-group legend { font-weight: 700; padding: 0 6px; font-size: .88rem; }
+.funds-total { display: flex; justify-content: space-between; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); font-weight: 600; }

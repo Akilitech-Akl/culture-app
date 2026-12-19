@@ -7,9 +7,50 @@ import { pill, openModal, confirmBox, field, select, segmented, pageHeader, empt
 import { money, fmtDate, isoDay, parseDay, downloadCSV, debounce, uuid, safeFileName, fmtMonth, bytes } from '../core/util.js';
 
 const CAT_IN = ['sales', 'grant', 'other_income'];
-const CAT_OUT = ['inputs', 'labor', 'transport', 'equipment', 'energy', 'packaging', 'marketing', 'admin', 'taxes', 'other'];
+const CAT_OUT = ['supply', 'refund', 'investment', 'salaries', 'inputs', 'labor', 'transport', 'equipment', 'energy', 'packaging', 'marketing', 'admin', 'taxes', 'other'];
 const NS = 'http://www.w3.org/2000/svg';
 const canDelete = () => isManager() || isFinanceHead();
+const FUND_OUT = ['avail_supply', 'avail_transport', 'avail_other'];
+const FUND_KEEP = ['reserve_salary', 'reserve_supply', 'reserve_security'];
+const sumOf = (row, keys) => keys.reduce((s, k) => s + Number(row?.[k] || 0), 0);
+const monthKey = (d) => isoDay(new Date(d.getFullYear(), d.getMonth(), 1));
+const ddmm = (d) => `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+
+function openFundsEditor(month, cur, existing, suggested, done) {
+  const inputs = {};
+  const total = h('strong', {});
+  const num = (k) => {
+    const v = existing ? existing[k] : '';
+    return (inputs[k] = h('input', { class: 'input', type: 'number', min: '0', step: '0.01', inputmode: 'decimal', value: v ?? '', placeholder: '0', oninput: refresh }));
+  };
+  const group = (title, keys) => h('fieldset', { class: 'funds-group' }, h('legend', {}, title), keys.map((k) => field(t(`fin.fund.${k}`), num(k))));
+  const note = h('input', { class: 'input', maxlength: 300, value: existing?.note || '', placeholder: t('fin.fund.note.ph') });
+  function refresh() {
+    const row = Object.fromEntries(Object.entries(inputs).map(([k, el]) => [k, Number(el.value) || 0]));
+    total.textContent = money(sumOf(row, [...FUND_OUT, ...FUND_KEEP]), cur);
+  }
+  const hint = !existing && suggested != null
+    ? h('p', { class: 'muted small' }, t('fin.fund.suggest', { amount: money(suggested, cur) })) : null;
+  const d = parseDay(month);
+  openModal({
+    title: t('fin.fund.edit', { date: `${ddmm(d)}/${d.getFullYear()}` }),
+    content: h('div', {}, hint, group(t('fin.fund.out'), FUND_OUT), group(t('fin.fund.keep'), FUND_KEEP),
+      field(t('fin.fund.note'), note),
+      h('div', { class: 'funds-total' }, h('span', {}, t('fin.fund.total')), total)),
+    actions: [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('common.save'), kind: 'primary', onClick: async () => {
+      const row = { month, currency: cur, note: note.value.trim() };
+      for (const [k, el] of Object.entries(inputs)) {
+        const v = Number(el.value || 0);
+        if (!(v >= 0)) { toast(t('fin.fund.invalid'), 'error'); return false; }
+        row[k] = v;
+      }
+      const { error } = await sb.from('finance_months').upsert(row, { onConflict: 'month,currency' });
+      if (error) throw error;
+      toast(t('common.saved'), 'success'); done();
+    } }],
+  });
+  refresh();
+}
 
 function periodRange(p) {
   const n = new Date(); const y = n.getFullYear(); const m = n.getMonth();
@@ -87,8 +128,8 @@ function barChart(months, cur) {
 }
 
 export default async function render(container) {
-  const st = { period: 'month', cur: 'USD', kind: '', cat: '', q: '', rows: [] };
-  const summary = h('div', { class: 'grid grid--3' }); const charts = h('div', { class: 'grid grid--2' }); const table = h('div', {});
+  const st = { period: 'month', cur: 'USD', kind: '', cat: '', q: '', rows: [], funds: [], fundsMissing: false, month: new Date(new Date().getFullYear(), new Date().getMonth(), 1) };
+  const summary = h('div', { class: 'grid grid--3' }); const fundsBox = h('div', {}); const charts = h('div', { class: 'grid grid--2' }); const table = h('div', {});
   const period = select([{ value: 'month', label: t('fin.period.month') }, { value: 'last', label: t('fin.period.last') }, { value: 'year', label: t('fin.period.year') }, { value: 'all', label: t('fin.period.all') }], st.period, { 'aria-label': t('fin.period'), onchange: () => { st.period = period.value; draw(); } });
   const curSeg = segmented([{ value: 'USD', label: 'USD' }, { value: 'CDF', label: 'CDF' }], st.cur, (v) => { st.cur = v; draw(); });
   const kindSel = select([{ value: '', label: t('common.all') }, { value: 'income', label: t('fin.income') }, { value: 'expense', label: t('fin.expense') }], '', { 'aria-label': t('fin.type'), onchange: () => { st.kind = kindSel.value; draw(); } });
@@ -100,13 +141,15 @@ export default async function render(container) {
       h('button', { class: 'btn btn--primary', type: 'button', onclick: () => openEditor(null, { currency: st.cur }, load) }, icon('plus', 18), t('fin.new'))]),
     h('div', { class: 'secure-note' }, icon('lock', 15), t('fin.secure')),
     h('div', { class: 'toolbar' }, curSeg, period), h('div', { class: 'toolbar toolbar--grow' }, kindSel, search),
-    summary, charts, table);
+    summary, fundsBox, charts, table);
   mount(table, loadingBlock());
 
   async function load() {
     const { data, error } = await sb.from('finance_transactions').select('*').order('tx_date', { ascending: false }).order('created_at', { ascending: false }).limit(3000);
     if (error) { mount(table, emptyState('alert', t('err.view'), t('err.generic'))); return; }
     st.rows = data || [];
+    const fm = await sb.from('finance_months').select('*');
+    st.fundsMissing = !!fm.error; st.funds = fm.data || [];
     if (!st.rows.some((r) => r.currency === 'USD') && st.rows.some((r) => r.currency === 'CDF')) { st.cur = 'CDF'; curSeg.set('CDF'); }
     draw();
   }
@@ -120,6 +163,7 @@ export default async function render(container) {
     const inc = rows.filter((r) => r.kind === 'income').reduce((s, r) => s + Number(r.amount), 0);
     const exp = rows.filter((r) => r.kind === 'expense').reduce((s, r) => s + Number(r.amount), 0);
     const card = (label, value, cls, ic) => h('div', { class: `kpi kpi--fin ${cls}` }, h('span', { class: 'kpi__ic' }, icon(ic, 22)), h('span', { class: 'kpi__v' }, money(value, st.cur)), h('span', { class: 'kpi__l' }, label));
+    drawFunds();
     mount(summary, card(t('fin.income'), inc, 'pos', 'download'), card(t('fin.expense'), exp, 'neg', 'upload'), card(t('fin.balance'), inc - exp, inc - exp >= 0 ? 'pos' : 'neg', 'wallet'));
 
     // 6 derniers mois (devise sélectionnée, indépendamment de la période)
@@ -150,6 +194,63 @@ export default async function render(container) {
             if (!(await confirmBox({ message: t('fin.delete.confirm'), danger: true, confirmLabel: t('common.delete') }))) return;
             const { error } = await sb.from('finance_transactions').delete().eq('id', r.id); if (error) { fail(error); return; }
             if (r.attachment_path) removeFile(r.attachment_path).catch(() => {}); load(); } }, icon('trash', 17)) : null)))))));
+  }
+
+  function monthFlows(d, cur) {
+    const key = monthKey(d).slice(0, 7);
+    let inc = 0; let exp = 0;
+    st.rows.forEach((r) => { if (r.currency === cur && r.tx_date.slice(0, 7) === key) { if (r.kind === 'income') inc += Number(r.amount); else exp += Number(r.amount); } });
+    return { inc, exp };
+  }
+  const fundsOf = (d, cur) => st.funds.find((f) => f.month === monthKey(d) && f.currency === cur);
+
+  function drawFunds() {
+    const d = st.month; const cur = st.cur;
+    const end = new Date(d.getFullYear(), d.getMonth() + 1, 0);
+    const shift = (n) => { st.month = new Date(d.getFullYear(), d.getMonth() + n, 1); drawFunds(); };
+    const head = h('div', { class: 'card__head funds-head' },
+      h('h3', {}, t('fin.fund.title')),
+      h('div', { class: 'funds-nav' },
+        h('button', { class: 'icon-btn icon-btn--sm', type: 'button', 'aria-label': t('fin.fund.prev'), onclick: () => shift(-1) }, icon('back', 17)),
+        h('strong', { class: 'funds-month' }, fmtMonth(d)),
+        h('button', { class: 'icon-btn icon-btn--sm', type: 'button', 'aria-label': t('fin.fund.next'), onclick: () => shift(1) }, icon('chevronRight', 17))));
+    if (st.fundsMissing) {
+      mount(fundsBox, h('section', { class: 'card funds' }, head, h('p', { class: 'muted pad' }, t('fin.fund.missing'))));
+      return;
+    }
+    const f = fundsOf(d, cur);
+    const { inc, exp } = monthFlows(d, cur);
+    const prevD = new Date(d.getFullYear(), d.getMonth() - 1, 1);
+    const prevF = fundsOf(prevD, cur);
+    let suggested = null;
+    if (prevF) { const p = monthFlows(prevD, cur); suggested = sumOf(prevF, [...FUND_OUT, ...FUND_KEEP]) + p.inc - p.exp; }
+    const edit = () => openFundsEditor(monthKey(d), cur, f, suggested, load);
+    if (!f) {
+      mount(fundsBox, h('section', { class: 'card funds' }, head,
+        h('div', { class: 'funds-empty' },
+          h('p', { class: 'muted' }, t('fin.fund.none', { date: ddmm(d) })),
+          h('button', { class: 'btn btn--primary', type: 'button', onclick: edit }, icon('plus', 18), t('fin.fund.set')))));
+      return;
+    }
+    const out = sumOf(f, FUND_OUT); const keep = sumOf(f, FUND_KEEP); const start = out + keep; const close = start + inc - exp;
+    const line = (label, v, cls = '') => h('div', { class: `funds-line ${cls}` }, h('span', {}, label), h('strong', {}, v));
+    const block = (title, keys, subtotal) => h('div', { class: 'funds-block' },
+      line(title, money(subtotal, cur), 'funds-line--sub'),
+      keys.map((k) => line(t(`fin.fund.${k}`), money(Number(f[k] || 0), cur))));
+    mount(fundsBox, h('section', { class: 'card funds' }, head,
+      h('div', { class: 'funds-grid' },
+        h('div', {},
+          line(t('fin.fund.start', { date: ddmm(d) }), money(start, cur), 'funds-line--big'),
+          block(t('fin.fund.out'), FUND_OUT, out),
+          block(t('fin.fund.keep'), FUND_KEEP, keep)),
+        h('div', {},
+          line(t('fin.fund.start.short'), money(start, cur)),
+          line(t('fin.fund.inc'), `+ ${money(inc, cur)}`, 'pos'),
+          line(t('fin.fund.exp'), `− ${money(exp, cur)}`, 'neg'),
+          line(t('fin.fund.end', { date: ddmm(end) }), money(close, cur), `funds-line--big ${close >= 0 ? 'pos' : 'neg'}`),
+          h('p', { class: 'muted small' }, t('fin.fund.formula')),
+          f.note ? h('p', { class: 'small' }, f.note) : null,
+          h('button', { class: 'btn btn--ghost', type: 'button', onclick: edit }, icon('edit', 17), t('fin.fund.change'))))));
   }
 
   function exportCsv() {
