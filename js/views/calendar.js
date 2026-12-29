@@ -9,6 +9,12 @@ import { fetchTasks, openTaskDetail } from './tasks.js';
 
 const canEditEvent = (e) => e.created_by === S.me.id || isManager() || (isPoleHead() && e.pole_id && e.pole_id === myPole()) || (isAssistant() && ['ceo', 'company'].includes(e.scope));
 
+// Couleur unique par élément : l'angle d'or (137,5°) écarte au maximum les teintes de deux éléments qui se suivent.
+const hueColor = (i) => `hsl(${Math.round((i * 137.508) % 360)} ${[72, 62, 78][i % 3]}% ${[46, 52, 40][i % 3]}%)`;
+const dayNum = (key) => Math.floor(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10)) / 86400000);
+const softBg = (c) => `color-mix(in srgb, ${c} 20%, var(--surface))`;
+const strongTx = (c) => `color-mix(in srgb, ${c} 62%, var(--text))`;
+
 function scopeOptions() {
   const o = [{ value: 'private', label: t('cal.scope.private') }];
   if (isCeoStaff() || isPoleHead()) o.push({ value: 'pole', label: t('cal.scope.pole') });
@@ -87,7 +93,7 @@ function openEventDetail(ev) {
 }
 
 export default async function render(container) {
-  const st = { month: new Date(new Date().getFullYear(), new Date().getMonth(), 1), selected: new Date(), events: [], tasks: [] };
+  const st = { colors: new Map(), month: new Date(new Date().getFullYear(), new Date().getMonth(), 1), selected: new Date(), events: [], tasks: [] };
   const grid = h('div', { class: 'cal__grid' });
   const dayPanel = h('div', { class: 'cal__day' });
   const title = h('h2', { class: 'cal__title' });
@@ -110,9 +116,15 @@ export default async function render(container) {
       st.tasks.length ? Promise.resolve(st.tasks) : fetchTasks().catch(() => []),
     ]);
     st.events = ev.data || []; st.tasks = tasks;
+    // un index par jour + rang dans la journée => couleur stable et différente d'un jour (ou d'un élément) à l'autre
+    st.colors = new Map(); const perDay = new Map();
+    const place = (id, key) => { const n = perDay.get(key) || 0; perDay.set(key, n + 1); st.colors.set(id, hueColor(dayNum(key) * 5 + n)); };
+    [...st.events].sort((a, b) => (a.starts_at < b.starts_at ? -1 : 1)).forEach((e) => place(e.id, isoDay(e.starts_at)));
+    [...st.tasks].filter((k) => k.due_date).sort((a, b) => (a.id < b.id ? -1 : 1)).forEach((k) => place(k.id, k.due_date));
     draw();
   }
 
+  const colOf = (it) => st.colors.get(it.id) || 'var(--primary)';
   const itemsOn = (d) => {
     const key = isoDay(d);
     const evs = st.events.filter((e) => isoDay(e.starts_at) === key || (e.ends_at && e.all_day && key >= isoDay(e.starts_at) && key <= isoDay(e.ends_at)));
@@ -132,8 +144,8 @@ export default async function render(container) {
       const cls = ['cal__cell', d.getMonth() !== first.getMonth() ? 'is-out' : '', sameDay(d, new Date()) ? 'is-today' : '', sameDay(d, st.selected) ? 'is-sel' : ''].join(' ');
       cells.push(h('button', { class: cls, type: 'button', onclick: () => { st.selected = d; draw(); }, ondblclick: () => openEventEditor(null, { day: d }), 'aria-label': fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }) },
         h('span', { class: 'cal__num' }, d.getDate()),
-        h('span', { class: 'cal__marks' }, evs.slice(0, 2).map((e) => h('i', { class: `mk mk--${e.scope}` })), tks.length ? h('i', { class: 'mk mk--task' }) : null, evs.length > 2 ? h('small', {}, `+${evs.length - 2}`) : null),
-        h('span', { class: 'cal__titles' }, evs.slice(0, 2).map((e) => h('span', { class: `cal__ev cal__ev--${e.scope}` }, e.title)))));
+        h('span', { class: 'cal__marks' }, evs.slice(0, 2).map((e) => h('i', { class: 'mk', style: { background: colOf(e) } })), tks.slice(0, 2).map((k) => h('i', { class: 'mk', style: { background: colOf(k) } })), evs.length > 2 ? h('small', {}, `+${evs.length - 2}`) : null),
+        h('span', { class: 'cal__titles' }, evs.slice(0, 2).map((e) => h('span', { class: 'cal__ev', style: { background: softBg(colOf(e)), color: strongTx(colOf(e)), borderLeft: `3px solid ${colOf(e)}` } }, e.title)))));
     }
     mount(grid, cells);
     drawDay();
@@ -146,10 +158,10 @@ export default async function render(container) {
         h('button', { class: 'btn btn--soft btn--sm', type: 'button', onclick: () => openEventEditor(null, { day: st.selected }) }, icon('plus', 16), t('common.add'))),
       (evs.length || tks.length) ? h('div', { class: 'list' },
         evs.map((e) => h('button', { class: 'list__item', type: 'button', onclick: () => openEventDetail(e) },
-          h('i', { class: `bar bar--${e.scope}` }),
+          h('i', { class: 'bar', style: { background: colOf(e) } }),
           h('span', { class: 'list__main' }, h('strong', {}, e.title), h('small', {}, (e.all_day ? t('cal.allday') : `${fmtTime(e.starts_at)}${e.ends_at ? ` – ${fmtTime(e.ends_at)}` : ''}`) + (e.location ? ` · ${e.location}` : ''))),
           pill(t(`cal.scope.${e.scope}`), e.scope === 'ceo' ? 'gold' : 'neutral'))),
-        tks.map((k) => h('button', { class: 'list__item', type: 'button', onclick: () => openTaskDetail(k) }, h('i', { class: 'bar bar--task' }), h('span', { class: 'list__main' }, h('strong', {}, k.title), h('small', {}, t('cal.taskdue'))), icon('tasks', 16)))) : emptyState('calendar', t('cal.noevents'), t('cal.noevents.sub'))));
+        tks.map((k) => h('button', { class: 'list__item', type: 'button', onclick: () => openTaskDetail(k) }, h('i', { class: 'bar', style: { background: colOf(k) } }), h('span', { class: 'list__main' }, h('strong', {}, k.title), h('small', {}, t('cal.taskdue'))), icon('tasks', 16)))) : emptyState('calendar', t('cal.noevents'), t('cal.noevents.sub'))));
   }
 
   await load();
